@@ -7,6 +7,7 @@ An AI agent that reaches COD customers whose first delivery failed, on a WhatsAp
 
 ## Run it
 ```bash
+Test logins: none needed. The ops console at /console is open unless OPS_TOKEN is set; if it is, add ?token=<token> to the URL
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env            # then fill TMS_API_KEY (see next step)
