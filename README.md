@@ -3,7 +3,7 @@
 An AI agent that reaches COD customers whose first delivery failed, on a WhatsApp-style chat in their language
 (English, Hindi, Hinglish, Tamil), fixes the problem and writes the result back to the TMS.
 
-**Live link:** `<paste your deployed URL>` · **Ops console:** `/console` · **Customer chat:** `/chat/{conversation_id}`
+**Live link:** `<https://dellivery-ndr-rescue-f191.onrender.com>` · **Ops console:** `/console` · **Customer chat:** `/chat/{conversation_id}`
 
 **Test logins:** none needed. The ops console at `/console` is open unless `OPS_TOKEN` is set; if it is, add `?token=<token>` to the URL.
 
@@ -61,10 +61,12 @@ Never commit keys: `.env` is git-ignored and `.env.example` has no secrets.
 
 ## AI usage log
 - I used Claude (chat) to generate the first version of the codebase, reply templates and tests.
-- After that I [describe what YOU did: e.g. read the code, ran the tests, ran the bootstrap against the sandbox,
-  deployed to Render, tested the eval endpoints, fixed ___].
-- The optional runtime LLM (Claude via API) is only used to classify customer messages after PII masking, and it
-  never writes replies. [State whether you enabled it on the live deployment: yes / no.]
+- I then created a sandbox tenant and checked the real TMS responses, fixed the code to match them, deployed
+  the app to Render, and tested the ops console, the customer chat and the two /api/eval endpoints on the live URL.
+- I read through the agent and TMS client code to understand the flow: ledger check, idempotency key, retries,
+  read-back, and the state machine for each failure reason.
+- The optional runtime LLM (Claude via API) is not enabled on the live deployment; the agent uses rules only.
+  When enabled, it only classifies customer messages after PII masking and never writes replies.
 
 ## Pre-submit checklist
 Repo public and created after 21 Dec · no secrets in the repo or history (`.env` is ignored) · live link works in
