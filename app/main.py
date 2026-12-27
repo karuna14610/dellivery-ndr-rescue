@@ -167,6 +167,14 @@ def create_app(store: Store | None = None, tms_factory=None, agent: Agent | None
     def retry(cid: str):
         return {"recovered": agent.retry_pending(cid)}
 
+    @app.post("/api/ops/register-webhook", dependencies=[Depends(ops_auth)])
+    def register_webhook(request: Request):
+        url = str(request.base_url).rstrip("/") + "/api/webhooks/ndr"
+        try:
+            return {"url": url, "tms": tms_for(None).request("POST", "/v1/webhooks", json_body={"url": url})}
+        except TMSError as e:
+            raise HTTPException(502, f"TMS unavailable: {e}")
+
     @app.post("/api/ops/ingest", dependencies=[Depends(ops_auth)])
     def ingest(limit: int = Query(25, ge=1, le=500)):
         return _ingest(limit)

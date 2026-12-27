@@ -86,6 +86,15 @@ def test_rate_limiter_blocks_beyond_rpm():
     assert slept and sum(slept) >= 59
 
 
+def test_readback_optout_uses_the_flag_not_a_substring():
+    tms = MockTMS(TODAY)
+    tms.add("A1", "unreachable")
+    c = client_for(tms)
+    assert c.confirm_applied("A1", "opt-out", {}) is False  # "opted_out": false must not look like success
+    c.opt_out("A1")
+    assert c.confirm_applied("A1", "opt-out", {}) is True
+
+
 def test_readback_detects_an_applied_write():
     tms = MockTMS(TODAY)
     tms.add("A1", "unreachable")

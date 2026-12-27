@@ -145,11 +145,12 @@ class TMSClient:
             page = nxt if isinstance(nxt, int) else page + 1
 
     def ndr_for_awb(self, awb: str) -> dict | None:
-        data = self.request("GET", "/v1/ndr", params={"awb": awb})
-        items = items_of(data)
-        if items:
-            return items[0]
-        return data if isinstance(data, dict) and data.get("awb") else None
+        for status in (None, "closed"):  # default view first, then closed NDRs
+            params = {"awb": awb, **({"status": status} if status else {})}
+            items = items_of(self.request("GET", "/v1/ndr", params=params))
+            if items:
+                return items[0]
+        return None
 
     def shipment(self, awb: str) -> dict:
         return self.request("GET", f"/v1/shipments/{awb}")
@@ -177,19 +178,30 @@ class TMSClient:
             raise
 
     def confirm_applied(self, awb: str, action: str, payload: dict) -> bool:
-        """Heuristic read-back: does the shipment now reflect this write? (shape of timeline is not documented)"""
+        """Read-back: does the shipment now reflect this write? Uses the documented shipment fields
+        (address, payment_mode, next_attempt, opted_out, timeline)."""
         try:
-            text = json.dumps(self.shipment(awb), ensure_ascii=False).lower()
+            ship = self.shipment(awb)
         except TMSError:
             return False
-        probes = {
-            "reattempt": [str(payload.get("date", "")), str(payload.get("slot", ""))],
-            "address": [str(payload.get("pincode", "")), str(payload.get("line1", "")).lower()],
-            "payment-mode": ["prepaid"],
-            "rto": ["rto"],
-            "opt-out": ["opt"],
-        }.get(action, [])
-        return bool(probes) and all(p and p.lower() in text for p in probes)
+        if not isinstance(ship, dict):
+            return False
+        if action == "opt-out":
+            return bool(ship.get("opted_out"))
+        if action == "payment-mode":
+            return str(ship.get("payment_mode", "")).lower() == "prepaid"
+        if action == "address":
+            addr = ship.get("address") or {}
+            return (str(addr.get("pincode")) == str(payload.get("pincode"))
+                    and str(payload.get("line1", "")).lower() in str(addr.get("line1", "")).lower())
+        if action == "reattempt":
+            nxt = ship.get("next_attempt")
+            text = json.dumps(nxt, ensure_ascii=False).lower() if nxt else ""
+            return bool(text) and str(payload.get("date")) in text and str(payload.get("slot")) in text
+        if action == "rto":
+            blob = (json.dumps(ship.get("timeline", []), ensure_ascii=False) + str(ship.get("status", ""))).lower()
+            return "rto" in blob
+        return False
 
     def reattempt(self, awb, date, slot, note="", idem_key=None):
         return self._write(awb, "reattempt", "reattempt", {"date": date, "slot": slot, "note": note}, idem_key)

@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 IST = ZoneInfo("Asia/Kolkata")
-SERVICEABLE = {"600042", "560001", "400001", "110001"}
+SERVICEABLE = {"600042", "400001", "110001"}  # real sandbox: 600042 yes, 560001 and 999999 no
 
 
 class MockTMS:
@@ -24,10 +24,14 @@ class MockTMS:
         self.rate_limit_once = False
 
     def add(self, awb, reason, language="en", name="Asha", city="Chennai"):
-        ev = {"awb": awb, "reason_code": reason, "language": language, "customer_name": name, "city": city,
-              "status": "open"}
+        ev = {"ndr_id": "N" + awb, "awb": awb, "brand": "Wakefit", "reason_code": reason, "attempt_no": 1,
+              "payment_mode": "COD", "cod_amount": 399, "status": "open",
+              "customer": {"name": name, "phone": "9167021521", "preferred_language": language},
+              "address": {"line1": "108, Civil Lines", "city": city, "pincode": "600001"}}
         self.events.append(ev)
-        self.ship[awb] = {"awb": awb, "status": "ndr", "timeline": [], "payment_mode": "cod"}
+        self.ship[awb] = {"awb": awb, "status": "NDR", "payment_mode": "COD", "address": dict(ev["address"]),
+                          "next_attempt": None, "opted_out": False,
+                          "timeline": [{"at": "2026-12-24T05:00:00Z", "event": "DELIVERY_FAILED", "detail": reason}]}
         return ev
 
     def transport(self):
@@ -59,7 +63,7 @@ class MockTMS:
             page = int(q.get("page", 1))
             chunk = items[(page - 1) * per: page * per]
             nxt = page + 1 if page * per < len(items) else None
-            return httpx.Response(200, json={"items": chunk, "page": page, "next_page": nxt})
+            return httpx.Response(200, json={"data": chunk, "page": page, "per_page": per, "total": len(items), "next_page": nxt})
         if path.startswith("/v1/shipments/"):
             awb = path.rsplit("/", 1)[1]
             if awb not in self.ship:
@@ -68,10 +72,8 @@ class MockTMS:
         if path.startswith("/v1/pincodes/"):
             pin = path.rsplit("/", 1)[1]
             if pin in SERVICEABLE:
-                return httpx.Response(200, json={"pincode": pin, "serviceable": True})
-            if pin == "999999":
-                return httpx.Response(200, json={"pincode": pin, "serviceable": False})
-            return httpx.Response(404, json={"error": "unknown pincode"})
+                return httpx.Response(200, json={"pincode": pin, "valid": True, "serviceable": True})
+            return httpx.Response(200, json={"pincode": pin, "valid": True, "serviceable": False})
         return httpx.Response(404)
 
     def post(self, req, path):
@@ -93,9 +95,18 @@ class MockTMS:
                 return httpx.Response(422, json={"error": "date not allowed"})
         resp = {"ok": True, "awb": awb, "action": action}
         self.writes.append((awb, action, body))
-        self.ship[awb]["timeline"].append({"action": action, **body})
+        sh = self.ship[awb]
+        sh["timeline"].append({"at": "now", "event": action.upper().replace("-", "_"), "detail": json.dumps(body)})
         if action == "payment-mode":
-            self.ship[awb]["payment_mode"] = body["mode"]
+            sh["payment_mode"] = body["mode"].upper()
+        elif action == "reattempt":
+            sh["next_attempt"] = {"date": body["date"], "slot": body["slot"]}
+        elif action == "address":
+            sh["address"] = {"line1": body["line1"], "city": body["city"], "pincode": body["pincode"]}
+        elif action == "opt-out":
+            sh["opted_out"] = True
+        elif action == "rto":
+            sh["status"] = "RTO_INITIATED"
         if key:
             self.idem[key] = (200, resp)
         if self.lose_response_once > 0:

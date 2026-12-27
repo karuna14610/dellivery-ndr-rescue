@@ -229,3 +229,30 @@ def test_logs_are_masked():
     out = buf.getvalue()
     assert "9876543210" not in out and "600042" not in out and "a@b.com" not in out
     assert "[PHONE]" in out and "[PINCODE]" in out
+
+
+def test_real_sandbox_event_shape_is_parsed_and_phone_is_not_stored(env):
+    """Shape copied from a live sandbox response: nested customer/address, UPPER_CASE reason, null language."""
+    ev = {"ndr_id": "NDR099100003", "awb": "DLV0991100002", "brand": "boAt", "reason_code": "CUSTOMER_NOT_REACHABLE",
+          "courier_remark": "Phone switched off", "attempt_no": 1, "payment_mode": "COD", "cod_amount": 649,
+          "customer": {"name": "Karthik Pillai", "phone": "9358647758", "preferred_language": "hi"},
+          "address": {"line1": "247, Sector 12", "city": "Mumbai", "pincode": "400012"}}
+    env.tms.events.append({**ev, "status": "open"})
+    env.tms.ship[ev["awb"]] = {"awb": ev["awb"], "status": "NDR", "payment_mode": "COD", "address": ev["address"],
+                               "next_attempt": None, "opted_out": False, "timeline": []}
+    c = env.agent.start(ev["awb"], tms_key="key", event=ev)
+    conv = env.conv(c["id"])
+    assert conv["reason"] == "unreachable" and conv["language"] == "hi" and conv["customer_name"] == "Karthik Pillai"
+    assert "9358647758" not in str(conv) and "phone" not in str(conv["data"])
+    assert "Karthik" in env.store.messages(c["id"])[0]["text"] and "डिलीवरी" in env.store.messages(c["id"])[0]["text"]
+
+
+def test_null_preferred_language_defaults_to_english(env):
+    c = env.start("A9", "CUSTOMER_NOT_REACHABLE", None)
+    assert env.conv(c["id"])["language"] == "en"
+
+
+def test_pincode_not_serviceable_in_the_sandbox_is_refused(env):
+    c = env.start("A1", "wrong_address", "en")
+    r = env.say(c["id"], "12 Lake View Road Bengaluru 560001")  # sandbox says 560001 is not serviceable
+    assert "560001" in r[0] and not env.tms.applied("address")

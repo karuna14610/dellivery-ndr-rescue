@@ -115,13 +115,15 @@ class Agent:
         reason_code = event.get("reason_code") or event.get("reason") or event.get("ndr_reason") or ""
         cust = event.get("customer") if isinstance(event.get("customer"), dict) else {}
         name = event.get("customer_name") or event.get("name") or cust.get("name") or ""
-        lang = i18n.norm_lang(event.get("language") or event.get("lang") or event.get("customer_language"))
+        lang = i18n.norm_lang(cust.get("preferred_language") or event.get("language") or event.get("lang")
+                              or event.get("customer_language"))
         existing = self.store.find_active_by_awb(awb)
         if existing and existing["status"] == "active" and existing.get("tms_key") == tms_key:
             return existing  # one live conversation per shipment
         reason = normalise_reason(reason_code)
         cid = self.store.create_conversation(awb, name, reason, lang, tms_key, source)
-        data = {"reason_code": reason_code, "event": {k: v for k, v in event.items() if k not in ("phone", "mobile")}}
+        keep = ("ndr_id", "brand", "reason_code", "courier_remark", "attempt_no", "payment_mode", "cod_amount", "address")
+        data = {"reason_code": reason_code, "event": {k: event[k] for k in keep if k in event}}  # never store the phone
         addr = event.get("address") if isinstance(event.get("address"), dict) else {}
         city = event.get("city") or addr.get("city") or ""
         if city:
@@ -376,7 +378,8 @@ class Agent:
         if "serviceable" not in pend:
             try:
                 info = self._tms(conv).pincode(pend["pincode"])
-                pend["serviceable"] = bool(info) and bool(info.get("serviceable", True)) if isinstance(info, dict) else bool(info)
+                pend["serviceable"] = (bool(info.get("valid", True)) and bool(info.get("serviceable", True))
+                                       if isinstance(info, dict) else bool(info))
             except TMSError:
                 pend["serviceable"] = True  # cannot check right now: do not block the customer, flag it
                 self._tl(conv, "pincode_check_unavailable", pend["pincode"])
