@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: dellivery-ndr-rescue
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: TMS_BASE_URL
+        value: https://d2fx6o52qv8n2b.cloudfront.net
+      - key: TMS_API_KEY
+        sync: false
+      - key: ENABLE_EVAL_HOOKS
+        value: "1"
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: OPS_TOKEN
+        sync: false

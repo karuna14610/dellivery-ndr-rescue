@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dellivery NDR Rescue - Ops console</title>
+<style>
+ :root{color-scheme:light dark;--b:#8884;--card:#8881}
+ body{font:14px system-ui,sans-serif;margin:0;padding:16px;max-width:1200px;margin-inline:auto}
+ h1{font-size:20px;margin:0 0 12px} .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:12px}
+ .card{background:var(--card);border:1px solid var(--b);border-radius:8px;padding:10px}.card b{display:block;font-size:22px}
+ .bar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}select,input,button,textarea{font:inherit;padding:6px 8px;border-radius:6px;border:1px solid var(--b)}
+ button{cursor:pointer}table{width:100%;border-collapse:collapse}th,td{padding:6px 8px;border-bottom:1px solid var(--b);text-align:left}
+ tr.row{cursor:pointer}tr.row:hover{background:var(--card)}.pill{padding:2px 8px;border-radius:10px;background:var(--card);font-size:12px}
+ .attn{color:#c0392b;font-weight:600}#detail{display:none;margin-top:16px;border:1px solid var(--b);border-radius:8px;padding:12px}
+ .cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media(max-width:800px){.cols{grid-template-columns:1fr}}
+ .msg{padding:6px 8px;margin:4px 0;border-radius:6px;background:var(--card)}.msg.customer{border-left:3px solid #2e86de}.msg.agent{border-left:3px solid #27ae60}.msg.human{border-left:3px solid #e67e22}
+ .tl{font-size:12px;padding:3px 0;border-bottom:1px dashed var(--b)}small{opacity:.7}
+</style></head><body>
+<h1>Dellivery NDR Rescue <small>ops console</small></h1>
+<div class="cards" id="cards"></div>
+<div class="bar">
+ <select id="fs"><option value="">All statuses</option><option>active</option><option>resolved</option><option>closed</option><option>opted_out</option><option value="needs_attention">needs attention</option><option value="takeover">human takeover</option></select>
+ <select id="fr"><option value="">All reasons</option><option>unreachable</option><option>wrong_address</option><option>not_ordered</option><option>refused</option><option>unknown</option></select>
+ <select id="fl"><option value="">All languages</option><option>en</option><option>hi</option><option>hinglish</option><option>ta</option></select>
+ <input id="fq" placeholder="Search AWB / name">
+ <button id="ing">Pull open NDRs from TMS</button>
+</div>
+<table><thead><tr><th>AWB</th><th>Customer</th><th>Reason</th><th>Lang</th><th>Stage</th><th>Status</th><th>Outcome</th><th>Updated</th></tr></thead><tbody id="rows"></tbody></table>
+<div id="detail">
+ <div class="bar"><b id="dt"></b><a id="chatlink" target="_blank">open customer chat</a>
+  <button id="tk">Take over</button><button id="rl">Release to agent</button><button id="rm">Send reminder</button><button id="rt">Retry write-back</button></div>
+ <div class="cols"><div><h3>Conversation</h3><div id="msgs"></div>
+  <form id="rf" style="display:flex;gap:6px;margin-top:8px"><input id="ri" style="flex:1" placeholder="Reply as human (auto-takes over)"><button>Send</button></form></div>
+  <div><h3>Shipment timeline</h3><div id="tl"></div></div></div>
+</div>
+<script>
+const tok=new URLSearchParams(location.search).get('token')||localStorage.getItem('opsToken')||'';
+if(tok)localStorage.setItem('opsToken',tok);
+const H={'content-type':'application/json','x-ops-token':tok};
+const api=(p,o={})=>fetch(p,{headers:H,...o}).then(async r=>{if(r.status===401){const t=prompt('Ops token');if(t){localStorage.setItem('opsToken',t);location.reload()}}return r.json()});
+const $=id=>document.getElementById(id);let cur=null;
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function loadMetrics(){const m=await api('/api/ops/metrics');if(!m)return;const c=[['Contacted',m.contacted],['Resolved',m.resolved],['Rescued %',m.rescued_pct+'%'],['RTO confirmed',m.rto_confirmed],['Avg time to resolve',m.avg_time_to_resolve_s==null?'-':Math.round(m.avg_time_to_resolve_s)+' s'],['Needs attention',m.needs_attention],['Human takeover',m.handover],['Rs / rescued',m.cost_inr_per_rescued==null?'-':m.cost_inr_per_rescued]];
+ $('cards').innerHTML=c.map(([k,v])=>`<div class="card">${k}<b>${esc(v)}</b></div>`).join('')}
+async function loadRows(){const p=new URLSearchParams({status:$('fs').value,reason:$('fr').value,language:$('fl').value,q:$('fq').value});
+ for(const [k,v] of [...p])if(!v)p.delete(k);const j=await api('/api/ops/conversations?'+p);if(!j)return;
+ $('rows').innerHTML=j.items.map(r=>`<tr class="row" data-id="${r.id}"><td>${esc(r.awb)}</td><td>${esc(r.customer_name)}</td><td>${esc(r.reason)}</td><td>${esc(r.language)}</td><td>${esc(r.stage)}</td><td><span class="pill">${esc(r.status)}</span>${r.takeover?' <span class="pill">human</span>':''}${r.needs_attention?' <span class="attn">!</span>':''}</td><td>${esc(r.outcome||'')}</td><td><small>${esc((r.updated_at||'').replace('T',' ').slice(0,19))}</small></td></tr>`).join('');
+ document.querySelectorAll('tr.row').forEach(tr=>tr.onclick=()=>openConv(tr.dataset.id))}
+async function openConv(id){cur=id;const j=await api('/api/ops/conversations/'+id);if(!j||!j.conversation)return;const c=j.conversation;$('detail').style.display='block';
+ $('dt').textContent=`${c.awb} - ${c.customer_name||''} (${c.reason}, ${c.language})`;$('chatlink').href='/chat/'+id;
+ $('msgs').innerHTML=j.messages.map(m=>`<div class="msg ${m.role}"><small>${m.role}</small><br>${esc(m.text)}</div>`).join('');
+ $('tl').innerHTML=j.timeline.map(t=>`<div class="tl"><b>${esc(t.kind)}</b> <small>${esc(t.ts.replace('T',' ').slice(0,19))}</small><br>${esc(t.detail)}</div>`).join('')}
+const post=(p,b)=>api(p,{method:'POST',body:JSON.stringify(b||{})});
+$('tk').onclick=async()=>{await post(`/api/ops/conversations/${cur}/takeover`);refresh()};
+$('rl').onclick=async()=>{await post(`/api/ops/conversations/${cur}/release`);refresh()};
+$('rm').onclick=async()=>{await post(`/api/ops/conversations/${cur}/remind`);refresh()};
+$('rt').onclick=async()=>{await post(`/api/ops/conversations/${cur}/retry`);refresh()};
+$('rf').onsubmit=async e=>{e.preventDefault();const t=$('ri').value.trim();if(!t)return;$('ri').value='';await post(`/api/ops/conversations/${cur}/reply`,{text:t});refresh()};
+$('ing').onclick=async()=>{$('ing').disabled=true;const j=await post('/api/ops/ingest?limit=25');$('ing').disabled=false;alert(j.detail?j.detail:`Started ${j.started} conversations (${j.skipped_existing} already existed)`);refresh()};
+['fs','fr','fl'].forEach(i=>$(i).onchange=loadRows);$('fq').oninput=loadRows;
+async function refresh(){await Promise.all([loadMetrics(),loadRows()]);if(cur)openConv(cur)}
+refresh();setInterval(refresh,5000);
+</script></body></html>

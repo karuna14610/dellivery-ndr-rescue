@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dellivery chat</title>
+<style>
+ :root{color-scheme:light dark;--bg:#efeae2;--me:#d9fdd3;--them:#fff;--ink:#111}
+ @media(prefers-color-scheme:dark){:root{--bg:#0b141a;--me:#005c4b;--them:#202c33;--ink:#e9edef}}
+ body{margin:0;font:15px system-ui,sans-serif;background:var(--bg);color:var(--ink);display:flex;flex-direction:column;height:100vh}
+ header{background:#075e54;color:#fff;padding:12px 16px;font-weight:600}
+ header small{display:block;font-weight:400;opacity:.8}
+ #log{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:6px}
+ .m{max-width:78%;padding:8px 10px;border-radius:8px;white-space:pre-wrap;word-break:break-word;box-shadow:0 1px 1px #0002}
+ .agent,.human{background:var(--them);align-self:flex-start}
+ .customer{background:var(--me);align-self:flex-end}
+ .human::before{content:"Support team";display:block;font-size:11px;color:#128c7e;font-weight:600}
+ .t{font-size:10px;opacity:.6;text-align:right}
+ form{display:flex;gap:8px;padding:8px;background:#f0f2f544}
+ input{flex:1;padding:10px;border-radius:20px;border:1px solid #8885;background:var(--them);color:var(--ink);font:inherit}
+ button{border:0;border-radius:20px;padding:0 18px;background:#128c7e;color:#fff;font:inherit;cursor:pointer}
+ #st{padding:6px 12px;font-size:12px;text-align:center;opacity:.7}
+</style></head><body>
+<header>Dellivery Delivery Assistant<small id="who">online</small></header>
+<div id="log"></div><div id="st"></div>
+<form id="f"><input id="i" autocomplete="off" placeholder="Type a message" aria-label="Message"><button>Send</button></form>
+<script>
+const cid=location.pathname.split('/').pop();let last=0;const log=document.getElementById('log');
+function add(m){const d=document.createElement('div');d.className='m '+m.role;d.textContent=m.text;
+ const t=document.createElement('div');t.className='t';t.textContent=new Date(m.ts).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});d.appendChild(t);log.appendChild(d);log.scrollTop=log.scrollHeight}
+async function poll(){try{const r=await fetch(`/api/chat/${cid}/messages?since=${last}`);if(!r.ok)return;const j=await r.json();
+ j.messages.forEach(m=>{add(m);last=Math.max(last,m.id)});
+ document.getElementById('st').textContent=j.status==='opted_out'?'You have unsubscribed':(j.status==='closed'?'Chat closed':'');
+ if(j.customer)document.getElementById('who').textContent='Hi '+j.customer}catch(e){}}
+document.getElementById('f').onsubmit=async e=>{e.preventDefault();const i=document.getElementById('i');const text=i.value.trim();if(!text)return;i.value='';
+ await fetch(`/api/chat/${cid}/messages`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text})});poll()};
+poll();setInterval(poll,2000);
+</script></body></html>
